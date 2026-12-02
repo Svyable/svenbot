@@ -1,3 +1,19 @@
+## Chrome Companion 0.1.5 — analysis receipts and installed-extension CI
+
+After an offline search, comparison or completed model response, **Show evidence receipt (JSON)** displays a local, copyable audit record. It binds the selected execution route, Page A/B snapshot SHA-256 fingerprints, question/answer hashes, and checked source positions. Rejected references are counted; semantic support, website authenticity and independently verified execution are explicitly not assessed. The receipt checksum is deterministic over its JSON body. It is not signed, not proof of truth, and not an anonymity guarantee (hashes of guessable text can be tested). Receipts omit raw page content, titles, URLs, prompts, answers and pairing tokens; no automatic save/upload. Clearing a capture, changing either page, disconnecting or failing an inference invalidates the displayed receipt. No new Chrome permissions.
+
+### Installed-extension smoke test
+
+Use a **separate unmanaged test machine or CI runner** and Playwright's bundled Chromium, not your normal browser profile. Install the pinned test-only dependency:
+
+```sh
+python -m pip install playwright==1.65.3
+python -m playwright install --with-deps chromium
+python extension/installed_extension_e2e.py --report dist/installed-extension-smoke.json
+```
+
+This builds and unpacks the exact release ZIP, loads it into a fresh persistent profile, discovers the MV3 service worker/extension ID, opens the packaged panel as an extension page, checks real extension permissions and session storage, tests protected-page rejection, and exercises the actual offline reader/receipt logic with controlled fixture DOM text. It also restarts Chromium with the same isolated profile and checks that the session pairing token is gone. The fixture capture is passed to the panel by the test harness; this does **not** simulate or bypass an activeTab grant, test the actual toolbar side-panel gesture, or prove local model inference. No signed-in browser, external webpages, user data, model, or Chrome API mocks are used. The report is a synthetic QA artifact. The live activeTab/toolbar, paired model, WebGPU and device tests remain separate release gates.
+
 ## New in Chrome Companion 0.1.4 — Page Atlas
 
 **Long-form research and snapshot receipts.** On pages with more than 60 qualifying text blocks, the reader now samples through the entire inspected page, including late conclusions and distributed headings, instead of silently reading only the introduction. The capture status identifies sampled/clipped text. The snapshot receipt is a reproducible SHA-256 fingerprint of the **normalized text captured at that moment**, title and displayed origin/path; it is not a digital signature from the website and does not prove that an AI claim is supported. Use **Copy receipt** to retain it deliberately; nothing is stored or uploaded automatically. Page B gets a separate status fingerprint. The reader also filters nested ARIA-hidden/form/editable/CSS-invisible text and rejects source references that do not exactly match the current snapshots.

@@ -89,6 +89,53 @@ function filterCaptureReferences(refs, first, second = null) {
   if (refs.length > 20) rejected.push({reason:'Source list exceeds limit'});
   return {valid, rejected};
 }
+
+// A local consistency receipt, NOT a signature, fact check, proof of website
+// authorship, or proof that a model followed its instructions. No raw URL,
+// question, answer, page text, backend-provided strings or credentials.
+async function makeAnalysisReceipt({mode, question, answer, first, second = null, refs}) {
+  const modes = ['offline-search', 'offline-compare', 'paired-analyze',
+    'paired-compare', 'chrome-analyze', 'chrome-compare'];
+  if (!modes.includes(mode) || typeof question !== 'string' || question.length > 1000 ||
+      typeof answer !== 'string' || !answer.trim() || answer.length > 64000 ||
+      !first?.blocks?.length || !globalThis.crypto?.subtle)
+    throw Error('Cannot create a receipt for an invalid or incomplete analysis.');
+  const comparison = mode.endsWith('-compare');
+  if (comparison !== !!second || (comparison && !second?.blocks?.length))
+    throw Error('Receipt capture scope does not match the analysis.');
+  const digest = async text => {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return [...new Uint8Array(hash)].map(x => x.toString(16).padStart(2, '0')).join('');
+  };
+  const {valid, rejected} = filterCaptureReferences(refs, first, second);
+  const captures = await Promise.all((second ? [first, second] : [first]).map(async (p, i) => ({
+    page: i === 0 ? 'A' : 'B',
+    snapshot_sha256: await fingerprintPage(p),
+    captured_blocks: p.blocks.length
+  })));
+  const body = {
+    schema: 'svenbot.analysis-receipt.v1',
+    mode,
+    captures,
+    question_sha256: question ? await digest(question) : null,
+    answer_sha256: await digest(answer),
+    references: valid.map(ref => ({
+      page: ref.page === 'B' ? 'B' : 'A',
+      // Derive the identifier from the verified block, never copy arbitrary
+      // properties supplied by a backend into an export.
+      block_number: ref.page_block_number
+    })),
+    checks: {
+      exact_capture_matches: valid.length,
+      rejected_references: rejected.length,
+      semantic_support: 'not_assessed',
+      website_authenticity: 'not_assessed',
+      independent_execution_verification: 'not_assessed'
+    }
+  };
+  return {...body, receipt_sha256: await digest(JSON.stringify(body))};
+}
+
 if (typeof module !== 'undefined' && module.exports) module.exports = {
-  matchPageEvidence, comparePageEvidence, fingerprintPage, filterCaptureReferences
+  matchPageEvidence, comparePageEvidence, fingerprintPage, filterCaptureReferences, makeAnalysisReceipt
 };
