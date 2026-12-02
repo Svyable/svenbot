@@ -1,6 +1,6 @@
 ## Chrome Companion 0.1.6 — bridge and lifecycle hardening
 
-Clear invalidates in-flight captures, including delayed second-page reads. Starting another capture removes the obsolete snapshot before it can be analyzed. Pairing and disconnect operations are serialized; a failed pairing forgets the old token, and a read-only bodyless POST status probe has a ten-second network timeout. Existing GET probes remain compatible. Disconnect reports if localhost permission is known to remain. The new companion requires the current checkout's bridge (older bridges may not support POST status).
+Clear invalidates in-flight captures, including delayed second-page reads. Starting another capture removes the obsolete snapshot before it can be analyzed. Pairing and disconnect operations are serialized; a failed pairing forgets the old token, and a read-only bodyless POST status probe has a ten-second network timeout. Existing GET probes remain compatible. Disconnect reports if localhost permission is known to remain. The new companion requires Svenbot 0.7.7 or newer (older bridges may not support POST status).
 
 Run the installed-extension bridge regression in a disposable, unmanaged test profile:
 

@@ -125,15 +125,16 @@ def run():
                     panel.locator("#capture").click()
                     expect(panel.locator("#capture")).to_be_disabled()
                     panel.locator("#clear").click()
-                    panel.evaluate("snapshot => finishTestCapture(snapshot)", first)
+                    panel.evaluate("async snapshot => { finishTestCapture(snapshot); await Promise.resolve(); await Promise.resolve(); }", first)
                     panel.wait_for_function("!capturePending && page === null")
                     expect(panel.locator("#page-preview")).to_be_hidden()
                     expect(panel.locator("#analysis-receipt")).to_be_hidden()
                     expect(panel.locator("#ask")).to_be_disabled()
-                    panel.evaluate("readCurrentTab = originalReadForTest")
+                    panel.evaluate("() => { readCurrentTab = originalReadForTest; }")
                     checks.append("clear_invalidates_delayed_capture")
                     panel.evaluate("chrome.storage.session.set({pairingToken:'synthetic-test-token'})")
-                    panel.locator("#pairing summary").click() if not panel.locator("#pairing").evaluate("e => e.open") else None
+                    if not panel.locator("#pairing").evaluate("e => e.open"):
+                        panel.locator("#pairing summary").click()
                     panel.locator("#disconnect").click()
                     expect(panel.locator("#analysis-status")).to_contain_text("Disconnected")
                     assert panel.evaluate("chrome.storage.session.get('pairingToken')") == {}
