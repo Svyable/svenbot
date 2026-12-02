@@ -1,3 +1,7 @@
+### Local fact packs (experimental)
+
+Use explicit local subject/relation lookup with versioned corrections, alias collision abstention and source receipts, without a model or network. See [local fact packs](docs/fact-packs.md). This is symbolic lookup inspired by wtable-lm, not neural weight editing.
+
 ### Model Lab: compare your open-weight local brains (v0.7.6)
 
 Model Lab provides a **reproducible, 20-case synthetic browser research task benchmark** to compare an already-installed smaller Ollama model with Inkling 2 Mini or any supported local OpenAI-compatible model. Scores cover source fidelity, strict JSON schema, read-only tool proposals, simple answer-term checks, and errors/latency. This is **not** a general-intelligence benchmark, real browser automation, or evidence that an 8 GB quantization matches the original on end tasks. The benchmark never downloads models, executes browser tools, persists page text or sends data to a remote host.
