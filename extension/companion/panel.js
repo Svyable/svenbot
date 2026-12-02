@@ -9,6 +9,7 @@ let paired = false;
 let controller = null;
 let browserModelReady = false;
 let browserModelStatus = "unchecked";
+let receiptContext = null;
 
 const byId = name => document.getElementById(name);
 function status(text, id = 'analysis-status') { byId(id).textContent = text; }
@@ -24,6 +25,10 @@ function refresh() {
   byId('browser-ai-compare').disabled = !browserModelReady || !page || !secondPage || !!controller;
 }
 function clearAnalysis() {
+  receiptContext = null;
+  byId('show-analysis-receipt').disabled = true;
+  byId('analysis-receipt').hidden = true;
+  byId('analysis-receipt').textContent = '';
   byId('answer-card').hidden = true;
   byId('answer').textContent = '';
   byId('sources').hidden = true;
@@ -119,10 +124,10 @@ async function connect() {
   refresh();
 }
 
-function presentSources(refs) {
+function presentSources(refs, comparison = false) {
   const root = byId('source-items');
   root.replaceChildren();
-  const {valid, rejected} = filterCaptureReferences(refs, page, secondPage);
+  const {valid, rejected} = filterCaptureReferences(refs, page, comparison ? secondPage : null);
   for (const source of valid) {
     const card = document.createElement('div'); card.className = 'source-item';
     const label = document.createElement('div'); label.className = 'source-label';
@@ -133,6 +138,28 @@ function presentSources(refs) {
   byId('source-warning').textContent = rejected.length ?
     `${rejected.length} source reference(s) did not match the active capture and were not displayed.` : '';
   byId('sources').hidden = !valid.length && !rejected.length;
+}
+
+// Only record a completed, displayed analysis. Never generate a receipt
+// while streaming, after a failed request, or after the capture is cleared.
+function recordReceipt(mode, question, refs) {
+  receiptContext = {mode, question, answer:byId('answer').textContent,
+    first:page, second:mode.endsWith('-compare') ? secondPage : null,
+    refs:Array.isArray(refs) ? refs.slice(0, 21) : refs};
+  byId('show-analysis-receipt').disabled = false;
+}
+
+async function showAnalysisReceipt() {
+  const current = receiptContext;
+  if (!current) return;
+  try {
+    const result = await makeAnalysisReceipt(current);
+    if (receiptContext !== current) return;
+    byId('analysis-receipt').textContent = JSON.stringify(result, null, 2);
+    byId('analysis-receipt').hidden = false;
+  } catch (e) {
+    if (receiptContext === current) status('Evidence receipt unavailable: ' + e.message);
+  }
 }
 
 function findSourcesOffline() {
@@ -146,7 +173,9 @@ function findSourcesOffline() {
     : 'No matching captured passages. This is a text match, not a judgment that the page lacks an answer.';
   byId('backend').textContent = 'offline · exact text';
   byId('answer-card').hidden = false;
-  presentSources(hits.map(h => ({block_id:h.id, text:h.text, page_block_number:h.position+1})));
+  const refs = hits.map(h => ({block_id:h.id, text:h.text, page_block_number:h.position+1}));
+  presentSources(refs);
+  recordReceipt('offline-search', question, refs);
   status('Offline source lookup complete. Page text has not left this extension.');
 }
 
@@ -168,7 +197,8 @@ function compareSourcesOffline() {
     'No substantial shared vocabulary found among the captured passages. This does not prove the pages are unrelated.';
   byId('backend').textContent = 'offline · lexical crosscheck';
   byId('answer-card').hidden = false;
-  presentSources(refs);
+  presentSources(refs, true);
+  recordReceipt('offline-compare', '', refs);
   status('Offline crosscheck complete. Neither page was transmitted.');
 }
 
@@ -209,10 +239,14 @@ async function runModelRequest(route, payload) {
     const data = await response.json();
     if (current.signal.aborted || firstSnapshot !== page || secondSnapshot !== secondPage)
       throw new DOMException('Capture changed', 'AbortError');
-    byId('answer').textContent = data.answer || '(No response)';
+    if (typeof data.answer !== 'string' || !data.answer.trim())
+      throw Error('Local model returned no complete answer.');
+    byId('answer').textContent = data.answer;
     byId('backend').textContent = data.backend || 'local';
     byId('answer-card').hidden = false;
-    presentSources(data.references || []);
+    const refs = data.references ?? [];
+    presentSources(refs, route === 'compare');
+    recordReceipt(route === 'compare' ? 'paired-compare' : 'paired-analyze', payload.question, refs);
     status('Complete · Source excerpts are exact captured text, not verification of model claims.');
   } catch (e) {
     status(e?.name === 'AbortError' ? 'Cancelled or timed out. No result saved.' :
@@ -307,7 +341,8 @@ async function runBrowserAI(compare) {
     byId('answer').textContent = response.answer;
     byId('backend').textContent = response.backend;
     byId('answer-card').hidden = false;
-    presentSources(response.references);
+    presentSources(response.references, compare);
+    recordReceipt(compare ? 'chrome-compare' : 'chrome-analyze', question, response.references);
     status('Complete · Generated locally in Chrome. Cited excerpts are not fact verification.');
   } catch(e) {
     clearAnalysis(); // Never present interrupted or partial model output as complete.
@@ -351,6 +386,7 @@ async function bootstrap() {
       `Svenbot normalized capture SHA-256: ${page.fingerprint}\n${page.page_label}`);
   });
   byId('copy-id').addEventListener('click', () => navigator.clipboard.writeText(chrome.runtime.id));
+  byId('show-analysis-receipt').addEventListener('click', showAnalysisReceipt);
   byId('copy-answer').addEventListener('click', () => navigator.clipboard.writeText(byId('answer').textContent));
   byId('ask-form').addEventListener('submit', analyze);
   byId('clear').addEventListener('click', () => {

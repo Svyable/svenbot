@@ -75,7 +75,7 @@ jobs:
           with ZipFile('dist/svenbot-companion-alpha.zip') as z:
               j = json.loads(z.read('manifest.json'))
               assert j['manifest_version'] == 3
-              assert j['version'] == '0.1.4'
+              assert j['version'] == '0.1.5'
               assert set(j['permissions']) == {'activeTab', 'scripting', 'sidePanel', 'storage'}
               assert j['optional_host_permissions'] == ['http://127.0.0.1/*']
               assert not j.get('host_permissions')
@@ -85,3 +85,23 @@ jobs:
         with:
           name: svenbot-companion-alpha
           path: dist/svenbot-companion-alpha.zip
+
+  installed-extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install playwright==1.65.3
+      - run: python -m playwright install --with-deps chromium
+      - name: Test real installed MV3 package in isolated Chromium
+        run: python extension/installed_extension_e2e.py --report dist/installed-extension-smoke.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installed-extension-smoke
+          path: dist/installed-extension-smoke.json
+          if-no-files-found: error
