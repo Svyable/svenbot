@@ -42,6 +42,10 @@ def parser() -> argparse.ArgumentParser:
     onefile.add_argument("question", help="question about this file")
     onefile.add_argument("--max-chunks", type=int, default=8,
                          help="max indexed excerpts supplied to local model (1–12)")
+    fact = subs.add_parser("fact", help="explicit offline fact-pack lookup; no model or network")
+    fact.add_argument("--pack", required=True, help="explicit local JSON fact pack")
+    fact.add_argument("--subject", required=True)
+    fact.add_argument("--relation", required=True)
     library = subs.add_parser("library", help="list files explicitly indexed in this workspace")
     library.add_argument("--workspace", default=".")
     library.add_argument("--db", default=str(default_db_path()))
@@ -221,6 +225,11 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 if store:
                     store.close()
+        elif args.command == "fact":
+            from .factpack import FactPack
+            receipt = FactPack.load(args.pack).lookup(args.subject, args.relation)
+            print(json.dumps(receipt, ensure_ascii=True, indent=2))
+            return 0 if receipt["status"] == "match" else 2
         elif args.command == "bridge":
             from .extension_bridge import serve as serve_extension_bridge
             settings = Settings(backend=args.backend, model=args.model,
