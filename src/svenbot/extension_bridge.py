@@ -242,6 +242,18 @@ def handler_factory(settings: Settings, extension_id: str, token: str):
                             cors=True)
 
         def do_POST(self):
+            # A POST status probe is read-only, but unlike a cross-origin GET
+            # it reliably carries Origin in extension fetch implementations.
+            # Preserve the legacy GET contract for older clients.
+            if self.path == "/v1/extension/status":
+                if not self._origin_ok() or not self._authorized():
+                    self._write(403, {"error": "Pairing required"})
+                elif (self.headers.get_all("Transfer-Encoding", []) or
+                      self.headers.get_all("Content-Length", []) not in ([], ["0"])):
+                    self._write(400, {"error": "Status probe must have no body"}, cors=True)
+                else:
+                    self.do_GET()
+                return
             if self.path not in ("/v1/extension/analyze", "/v1/extension/compare"):
                 self._write(404, {"error": "Unknown endpoint"})
                 return

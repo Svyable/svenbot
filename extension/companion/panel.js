@@ -10,19 +10,25 @@ let controller = null;
 let browserModelReady = false;
 let browserModelStatus = "unchecked";
 let receiptContext = null;
+let pairingBusy = false;
+let captureEpoch = 0;
+let capturePending = false;
 
 const byId = name => document.getElementById(name);
 function status(text, id = 'analysis-status') { byId(id).textContent = text; }
 function refresh() {
-  byId('ask').disabled = !page || !paired || !!controller;
-  byId('find').disabled = !page || !!controller;
-  byId('capture-compare').disabled = !page || !!controller;
-  byId('compare-offline').disabled = !page || !secondPage || !!controller;
-  byId('compare-online').disabled = !page || !secondPage || !paired || !!controller;
+  byId('connect').disabled = pairingBusy || !!controller;
+  byId('disconnect').disabled = pairingBusy;
+  byId('capture').disabled = capturePending;
+  byId('ask').disabled = !page || capturePending || !paired || !!controller;
+  byId('find').disabled = !page || capturePending || !!controller;
+  byId('capture-compare').disabled = !page || capturePending || !!controller;
+  byId('compare-offline').disabled = !page || capturePending || !secondPage || !!controller;
+  byId('compare-online').disabled = !page || capturePending || !secondPage || !paired || !!controller;
   byId('browser-ai-check').disabled = !!controller;
   byId('browser-ai-enable').disabled = !!controller || browserModelStatus === 'unsupported' || browserModelStatus === 'unavailable' || browserModelStatus === 'unchecked';
-  byId('browser-ai-ask').disabled = !browserModelReady || !page || !!controller;
-  byId('browser-ai-compare').disabled = !browserModelReady || !page || !secondPage || !!controller;
+  byId('browser-ai-ask').disabled = !browserModelReady || !page || capturePending || !!controller;
+  byId('browser-ai-compare').disabled = !browserModelReady || !page || capturePending || !secondPage || !!controller;
 }
 function clearAnalysis() {
   receiptContext = null;
@@ -99,29 +105,56 @@ async function readCurrentTab() {
 }
 
 async function connect() {
+  if (pairingBusy || controller) return;
   const proposed = byId('token').value.trim();
   if (!proposed) { status('Paste the token printed by svenbot bridge.'); return; }
-  // This permission is requested only from the user interaction.
-  const allowed = await chrome.permissions.request({origins: ['http://127.0.0.1/*']});
-  if (!allowed) throw new Error('Localhost access was not granted.');
-  const response = await fetch(`${HOST}/v1/extension/status`, {
-    headers: {'X-Svenbot-Token': proposed}, cache:'no-store', redirect:'error'
-  });
-  if (!response.ok) throw new Error('Bridge refused pairing. Check extension ID and current token.');
-  const data = await response.json();
-  if (data.connected !== true) throw new Error('Local bridge returned an unexpected response.');
-  sessionToken = proposed;
-  paired = true;
-  await chrome.storage.session.set({pairingToken: proposed});
-  byId('token').value = '';
-  const inference = data.inference?.status || 'unverified';
-  const readable = ({model_listed:'model listed', models_present_unverified:'models detected',
-    model_not_listed:'model not listed', no_models:'no models',
-    endpoint_reachable:'endpoint reachable', endpoint_unavailable:'model server offline'})[inference] || 'not checked';
-  byId('pair-label').textContent = `Paired · ${readable}`;
-  byId('pairing').open = false;
-  status(`Paired with Svenbot. ${readable}. This is a read-only endpoint check, not proof of successful inference; no page text was sent.`);
+  pairingBusy = true;
+  paired = false; sessionToken = '';
+  byId('pair-label').textContent = 'Pairing…';
+  clearAnalysis();
   refresh();
+  let timer;
+  try {
+    // Invoke permission API directly in the gesture before any await.
+    const allowed = await chrome.permissions.request({origins: ['http://127.0.0.1/*']});
+    await chrome.storage.session.remove('pairingToken');
+    if (!allowed) throw Error('Localhost access was not granted.');
+    const pairingAbort = new AbortController();
+    timer = setTimeout(() => pairingAbort.abort(), 10000);
+    const response = await fetch(`${HOST}/v1/extension/status`, {
+      method:'POST', signal:pairingAbort.signal, credentials:'omit',
+      headers:{'X-Svenbot-Token':proposed}, cache:'no-store', redirect:'error'
+    });
+    if (!response.ok) throw Error('Bridge refused pairing. Check extension ID and current token.');
+    const data = await response.json();
+    if (data.connected !== true) throw Error('Local bridge returned an unexpected response.');
+    await chrome.storage.session.set({pairingToken:proposed});
+    sessionToken = proposed; paired = true;
+    byId('token').value = '';
+    const inference = data.inference?.status || 'unverified';
+    const readable = ({model_listed:'model listed', models_present_unverified:'models detected',
+      model_not_listed:'model not listed', no_models:'no models',
+      endpoint_reachable:'endpoint reachable', endpoint_unavailable:'model server offline'})[inference] || 'not checked';
+    byId('pair-label').textContent = `Paired · ${readable}`;
+    byId('pairing').open = false;
+    status(`Paired with Svenbot. ${readable}. Read-only endpoint check, not proof of successful inference; no page text was sent.`);
+  } catch(e) {
+    paired = false; sessionToken = '';
+    byId('pair-label').textContent = 'Not connected';
+    byId('token').value = '';
+    try { await chrome.storage.session.remove('pairingToken'); }
+    catch (_) {
+      status('Pairing failed; could not clear stored token. Restart Chrome before reconnecting.');
+      return;
+    }
+    try { await chrome.permissions.remove({origins:['http://127.0.0.1/*']}); }
+    catch (_) { /* Token forgotten; permission may require manual removal. */ }
+    status(e?.name === 'AbortError' ? 'Pairing timed out.' : e.message);
+  } finally {
+    clearTimeout(timer);
+    pairingBusy = false;
+    refresh();
+  }
 }
 
 function presentSources(refs, comparison = false) {
@@ -163,7 +196,7 @@ async function showAnalysisReceipt() {
 }
 
 function findSourcesOffline() {
-  if (!page || controller) return;
+  if (!page || capturePending || controller) return;
   const question = byId('question').value.trim();
   clearAnalysis();
   if (!question) { status('Enter search terms in the Question box first.'); return; }
@@ -180,7 +213,7 @@ function findSourcesOffline() {
 }
 
 function compareSourcesOffline() {
-  if (!page || !secondPage || controller) return;
+  if (!page || capturePending || !secondPage || controller) return;
   clearAnalysis();
   const pairs = comparePageEvidence(page, secondPage);
   const refs = [];
@@ -203,17 +236,30 @@ function compareSourcesOffline() {
 }
 
 async function disconnect() {
+  if (pairingBusy) return;
+  pairingBusy = true;
   if (controller) controller.abort();
   paired = false; sessionToken = '';
-  await chrome.storage.session.remove('pairingToken');
-  try { await chrome.permissions.remove({origins:['http://127.0.0.1/*']}); }
-  catch (_) { /* Revocation may be unavailable; the session token is gone. */ }
   byId('token').value = '';
   byId('pair-label').textContent = 'Not connected';
   byId('pairing').open = true;
   clearAnalysis();
-  status('Disconnected. Session pairing token forgotten; reconnect to use a local model.');
   refresh();
+  try {
+    await chrome.storage.session.remove('pairingToken');
+    let retained = false;
+    try {
+      await chrome.permissions.remove({origins:['http://127.0.0.1/*']});
+      if (chrome.permissions.contains)
+        retained = await chrome.permissions.contains({origins:['http://127.0.0.1/*']});
+    } catch (_) { retained = true; }
+    status(retained
+      ? 'Disconnected. Token forgotten; remove remaining localhost permission in Chrome settings.'
+      : 'Disconnected. Session pairing token forgotten; reconnect to use a local model.');
+  } finally {
+    pairingBusy = false;
+    refresh();
+  }
 }
 
 async function runModelRequest(route, payload) {
@@ -230,7 +276,7 @@ async function runModelRequest(route, payload) {
     const response = await fetch(`${HOST}/v1/extension/${route}`, {
       method:'POST', cache:'no-store', redirect:'error', signal:current.signal,
       headers:{'Content-Type':'application/json', 'X-Svenbot-Token':sessionToken},
-      body:JSON.stringify(payload)
+      credentials:'omit', body:JSON.stringify(payload)
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
@@ -261,12 +307,12 @@ async function runModelRequest(route, payload) {
 async function analyze(event) {
   event.preventDefault();
   const question = byId('question').value.trim();
-  if (!page || !question || !paired || controller) return;
+  if (!page || capturePending || !question || !paired || controller) return;
   return runModelRequest('analyze', {question, page:{title:page.title, blocks:page.blocks}});
 }
 
 async function compareWithModel() {
-  if (!page || !secondPage || !paired || controller) return;
+  if (!page || capturePending || !secondPage || !paired || controller) return;
   const question = byId('question').value.trim() ||
     'Compare the supported findings, disagreements, and missing evidence.';
   return runModelRequest('compare', {question, pages:[
@@ -318,7 +364,7 @@ async function enableBrowserAI() {
 }
 
 async function runBrowserAI(compare) {
-  if (!browserModelReady || !page || (compare && !secondPage) || controller) return;
+  if (!browserModelReady || !page || capturePending || (compare && !secondPage) || controller) return;
   const question = byId('question').value.trim() ||
     (compare ? 'Compare supported findings, conflicts, and gaps in these two pages.' :
       'Summarize the most important claims in this page and cite exact source blocks.');
@@ -354,28 +400,42 @@ async function runBrowserAI(compare) {
   }
 }
 
+// Clear invalidates older in-flight DOM reads, even if Chrome finishes later.
+async function captureSelected(comparison) {
+  if (capturePending || (comparison && (!page || controller))) return;
+  if (controller) controller.abort();
+  const epoch = ++captureEpoch;
+  capturePending = true;
+  const statusId = comparison ? 'compare-status' : 'page-status';
+  if (comparison) setSecondPage(null);
+  else setPage(null);
+  status('Reading the selected page…', statusId);
+  try {
+    const snapshot = await readCurrentTab();
+    if (epoch !== captureEpoch) return;
+    if (comparison) setSecondPage(snapshot);
+    else setPage(snapshot);
+  } catch(e) {
+    if (epoch !== captureEpoch) return;
+    status(e.message, statusId);
+  } finally {
+    if (epoch === captureEpoch) {
+      capturePending = false;
+      refresh();
+    }
+  }
+}
+
 async function bootstrap() {
   byId('extid').textContent = chrome.runtime.id;
-  byId('capture').addEventListener('click', async () => {
-    if (controller) controller.abort();
-    status('Reading the selected page…', 'page-status');
-    try { setPage(await readCurrentTab()); }
-    catch (e) { setPage(null); status(e.message, 'page-status'); }
-  });
-  byId('connect').addEventListener('click', async () => {
-    try { await connect(); } catch (e) { paired=false;sessionToken='';refresh();status(e.message); }
-  });
+  byId('capture').addEventListener('click', () => captureSelected(false));
+  byId('connect').addEventListener('click', () => connect().catch(e => status(e.message)));
   byId('find').addEventListener('click', findSourcesOffline);
   byId('browser-ai-check').addEventListener('click', () => {checkBrowserAI().catch(e => status(`Chrome AI check failed: ${e.message}`, 'browser-ai-status'));});
   byId('browser-ai-enable').addEventListener('click', () => {enableBrowserAI().catch(e => status(`Chrome AI initialization failed: ${e.message}`, 'browser-ai-status'));});
   byId('browser-ai-ask').addEventListener('click', () => {runBrowserAI(false);});
   byId('browser-ai-compare').addEventListener('click', () => {runBrowserAI(true);});
-  byId('capture-compare').addEventListener('click', async () => {
-    if (!page || controller) return;
-    status('Reading second selected page…', 'compare-status');
-    try { setSecondPage(await readCurrentTab()); }
-    catch(e) { setSecondPage(null); status(e.message, 'compare-status'); }
-  });
+  byId('capture-compare').addEventListener('click', () => captureSelected(true));
   byId('compare-offline').addEventListener('click', compareSourcesOffline);
   byId('compare-online').addEventListener('click', compareWithModel);
   byId('disconnect').addEventListener('click', () => {
@@ -391,6 +451,8 @@ async function bootstrap() {
   byId('ask-form').addEventListener('submit', analyze);
   byId('clear').addEventListener('click', () => {
     if (controller) controller.abort();
+    ++captureEpoch;
+    capturePending = false;
     setPage(null);byId('question').value='';
   });
   document.querySelectorAll('[data-question]').forEach(node => node.addEventListener('click', () => {
@@ -398,7 +460,7 @@ async function bootstrap() {
     byId('question').focus();
   }));
   const previous = await chrome.storage.session.get('pairingToken');
-  if (previous.pairingToken) {
+  if (previous.pairingToken && !pairingBusy && !paired) {
     byId('token').value=previous.pairingToken;
     // No silent server call: user must explicitly reconnect.
     status('Previous session pairing is available. Click Connect to verify it.');

@@ -1,3 +1,17 @@
+## Chrome Companion 0.1.6 — bridge and lifecycle hardening
+
+Clear invalidates in-flight captures, including delayed second-page reads. Starting another capture removes the obsolete snapshot before it can be analyzed. Pairing and disconnect operations are serialized; a failed pairing forgets the old token, and a read-only bodyless POST status probe has a ten-second network timeout. Existing GET probes remain compatible. Disconnect reports if localhost permission is known to remain. The new companion requires Svenbot 0.7.7 or newer (older bridges may not support POST status).
+
+Run the installed-extension bridge regression in a disposable, unmanaged test profile:
+
+```sh
+python -m pip install -e . playwright==1.65.3
+python -m playwright install --with-deps chromium
+python extension/installed_bridge_e2e.py --report dist/installed-bridge-smoke.json
+```
+
+The test uses ordinary CORS fetch from the installed extension, an authenticated real Python bridge at localhost:8767, and a deterministic Ollama HTTP fixture. The test harness explicitly supplies the authenticated synthetic session state and synthetic page snapshots; no browser permission prompt is automated, no activeTab grant is simulated, and no real model or private data is used. It checks exact source namespaces, receipt generation, invalid-token rejection, and invalidation of a delayed DOM-read result after Clear. This is not consumer-device or live-model certification.
+
 ## Chrome Companion 0.1.5 — analysis receipts and installed-extension CI
 
 After an offline search, comparison or completed model response, **Show evidence receipt (JSON)** displays a local, copyable audit record. It binds the selected execution route, Page A/B snapshot SHA-256 fingerprints, question/answer hashes, and checked source positions. Rejected references are counted; semantic support, website authenticity and independently verified execution are explicitly not assessed. The receipt checksum is deterministic over its JSON body. It is not signed, not proof of truth, and not an anonymity guarantee (hashes of guessable text can be tested). Receipts omit raw page content, titles, URLs, prompts, answers and pairing tokens; no automatic save/upload. Clearing a capture, changing either page, disconnecting or failing an inference invalidates the displayed receipt. No new Chrome permissions.

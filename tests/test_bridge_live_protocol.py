@@ -129,6 +129,17 @@ class LiveProtocolTests(unittest.TestCase):
         self.assertEqual(body["messages"][-1]["content"], self.page()["question"])
         self.assertNotIn("private url", json.dumps(body))
 
+    def test_post_status_is_bodyless_authenticated_and_read_only(self):
+        port = self.bridge()
+        code, data, cors = self.request(port, "POST", "/v1/extension/status")
+        self.assertEqual(code, 200)
+        self.assertTrue(data["connected"])
+        self.assertEqual(cors, f"chrome-extension://{EXTENSION_ID}")
+        self.assertEqual(self.request(port, "POST", "/v1/extension/status", {})[0], 400)
+        self.assertEqual(self.request(port, "POST", "/v1/extension/status", token="wrong")[0], 403)
+        self.assertEqual(self.request(port, "POST", "/v1/extension/status", origin="https://attacker.invalid")[0], 403)
+        self.assertEqual(self.model.requests, [])
+
     def test_real_compatible_http_round_trip(self):
         port = self.bridge(backend="openai")
         code, data, _ = self.request(port, "POST", "/v1/extension/analyze", self.page())

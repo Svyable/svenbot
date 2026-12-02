@@ -1,3 +1,10 @@
+## 0.7.7 — Companion bridge lifecycle and assurance
+
+- Chrome Companion 0.1.6 rejects stale asynchronous page captures after Clear; obsolete snapshots cannot be analyzed during recapture.
+- Serialized pairing/disconnect lifecycle, old-token cleanup on failed pairing, bounded status network probe, and explicit reporting if localhost permission remains after disconnect.
+- New authenticated, bodyless POST status route preserves legacy GET; the latest companion requires the 0.7.7 bridge. No expansion of Chrome permissions.
+- Added an installed Chromium extension-to-Python-bridge integration test with a deterministic local model protocol fixture, exact source namespaces, receipt checks and delayed capture invalidation. No actual model weights, real site capture or browser permission prompt are covered by this fixture.
+
 ## 0.7.6 — Local Model Lab for Chrome task contracts (2026-11-22)
 
 - Introduced `svenbot model-lab`: evaluate multiple **already-installed, explicitly selected** local Ollama/llama.cpp-compatible models against a 20-case synthetic browser task fixture. The bundled fixture covers source extraction, two-page comparison, read-only tool proposals, code reasoning and prompt-injection attempts.
