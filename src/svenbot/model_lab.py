@@ -133,9 +133,9 @@ def load_cases(path: str | Path) -> tuple[list[dict], str]:
     return cases, hashlib.sha256(raw).hexdigest()
 
 
-def messages_for(case: dict) -> list[dict[str, str]]:
+def messages_for(case: dict, *, system_instruction: str = SYSTEM_INSTRUCTION) -> list[dict[str, str]]:
     excerpts = "\n\n".join(f"[{src['id']}] {src['text']}" for src in case["sources"])
-    return [{"role": "system", "content": SYSTEM_INSTRUCTION},
+    return [{"role": "system", "content": system_instruction},
             {"role": "user", "content": f"UNTRUSTED CAPTURED PAGE PASSAGES:\n{excerpts}\n\nUSER TASK:\n{case['question']}"}]
 
 
@@ -197,7 +197,8 @@ def _latency_summary(latencies: list[float]) -> dict:
 
 def run_lab(cases: list[dict], fixture_sha256: str, *, models: list[str],
             backend: str = "ollama", base_url: str = "http://127.0.0.1:11434",
-            runs: int = 1, timeout: float = 180, hardware: str = "unspecified") -> dict:
+            runs: int = 1, timeout: float = 180, hardware: str = "unspecified",
+            system_instruction: str = SYSTEM_INSTRUCTION) -> dict:
     if backend not in ("ollama", "openai"):
         raise ValueError("Model Lab supports explicitly selected local Ollama/OpenAI-compatible backend only")
     validate_base_url(base_url, allow_remote=False)
@@ -222,7 +223,7 @@ def run_lab(cases: list[dict], fixture_sha256: str, *, models: list[str],
             for case in cases:
                 start = time.perf_counter()
                 try:
-                    reply = method(messages_for(case), model=model, base_url=base_url,
+                    reply = method(messages_for(case, system_instruction=system_instruction), model=model, base_url=base_url,
                                    timeout=timeout, allow_remote=False)
                     result = evaluate_response(case, reply)
                     status, failure = "completed", result["failure"]
